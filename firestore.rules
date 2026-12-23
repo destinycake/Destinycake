@@ -1,0 +1,758 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Pillar 3: Global Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedGoogleUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isStaffPasswordAccount() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email is string
+        && request.auth.token.email.lower().matches('^[a-z0-9_\\-]+\\.[a-z0-9_\\-]+@staff\\.destiny\\.app$');
+    }
+
+    function isAllowedAccount() {
+      return isVerifiedGoogleUser() || isStaffPasswordAccount();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedGoogleUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'destinycake91@gmail.com';
+    }
+
+    function memberPath(wsId, uid) {
+      return /databases/$(database)/documents/workspaces/$(wsId)/members/$(uid);
+    }
+
+    function inviteKeyForEmail(email) {
+      return email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function invitePath(wsId, inviteId) {
+      return /databases/$(database)/documents/workspaces/$(wsId)/invites/$(inviteId);
+    }
+
+    function workspacePath(wsId) {
+      return /databases/$(database)/documents/workspaces/$(wsId);
+    }
+
+    function hasMember(wsId) {
+      return isAllowedAccount() && exists(memberPath(wsId, request.auth.uid));
+    }
+
+    function memberData(wsId) {
+      return get(memberPath(wsId, request.auth.uid)).data;
+    }
+
+    function isWorkspaceMember(wsId) {
+      return hasMember(wsId) && memberData(wsId).active == true;
+    }
+
+    function isWorkspaceOwner(wsId) {
+      return isWorkspaceMember(wsId) && memberData(wsId).role == 'owner';
+    }
+
+    function isWorkspaceKasirOrOwner(wsId) {
+      return isWorkspaceMember(wsId) && (memberData(wsId).role == 'owner' || memberData(wsId).role == 'kasir');
+    }
+
+    function isWorkspaceDapur(wsId) {
+      return isWorkspaceMember(wsId) && memberData(wsId).role == 'dapur';
+    }
+
+    // --- Pillar 2: Validation Blueprints ---
+    function isValidUserWorkspaceLink(data) {
+      return data.keys().hasAll(['workspaceId', 'updatedAt'])
+        && data.keys().hasOnly(['workspaceId', 'updatedAt'])
+        && data.workspaceId is string && data.workspaceId.size() >= 3 && data.workspaceId.size() <= 128 && data.workspaceId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.updatedAt == request.time;
+    }
+
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['ownerUid', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerUid', 'name', 'ownerName', 'businessType', 'tagline', 'phone', 'email',
+          'address', 'city', 'province', 'postalCode', 'website', 'instagram', 'facebook',
+          'receiptFooter', 'logo', 'logoName', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isOptString(data, 'ownerName', 120)
+        && isOptString(data, 'businessType', 120)
+        && isOptString(data, 'tagline', 160)
+        && isOptString(data, 'phone', 40)
+        && isOptString(data, 'email', 120)
+        && isOptString(data, 'address', 300)
+        && isOptString(data, 'city', 80)
+        && isOptString(data, 'province', 80)
+        && isOptString(data, 'postalCode', 20)
+        && isOptString(data, 'website', 160)
+        && isOptString(data, 'instagram', 80)
+        && isOptString(data, 'facebook', 120)
+        && isOptString(data, 'receiptFooter', 200)
+        && isOptString(data, 'logo', 200000)
+        && isOptString(data, 'logoName', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'staffId', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && (!('staffId' in data) || (data.staffId is string && data.staffId.size() <= 40 && (data.staffId == '' || data.staffId.matches('^[a-z0-9_\\-]+$'))))
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && isOptString(data, 'displayName', 120)
+        && data.role in ['owner', 'kasir', 'dapur']
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidInvite(data) {
+      return data.keys().hasAll(['email', 'role', 'invitedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'role', 'invitedByUid', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && isOptString(data, 'displayName', 120)
+        && data.role in ['kasir', 'dapur']
+        && data.invitedByUid is string && data.invitedByUid.size() >= 1 && data.invitedByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidRecipeList(list) {
+      return list is list && list.size() <= 40
+        && (list.size() == 0 || (
+          list[0] is map
+          && list[0].ingredientId is string && list[0].ingredientId.size() <= 128
+          && list[0].qty is number
+        ));
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['id', 'name', 'category', 'price', 'stock', 'minStock', 'yield', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'name', 'category', 'variant', 'ingredient', 'packaging', 'labor',
+          'overhead', 'yield', 'price', 'stock', 'minStock', 'recipe', 'image', 'imageName',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.category is string && data.category.size() <= 60
+        && isOptString(data, 'variant', 120)
+        && (!('ingredient' in data) || data.ingredient is number)
+        && (!('packaging' in data) || data.packaging is number)
+        && (!('labor' in data) || data.labor is number)
+        && (!('overhead' in data) || data.overhead is number)
+        && data.yield is number && data.yield >= 1
+        && data.price is number && data.price >= 0
+        && data.stock is number
+        && data.minStock is number && data.minStock >= 0
+        && (!('recipe' in data) || isValidRecipeList(data.recipe))
+        && isOptString(data, 'image', 180000)
+        && isOptString(data, 'imageName', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidIngredient(data) {
+      return data.keys().hasAll(['id', 'name', 'category', 'unit', 'packSize', 'packPrice', 'stock', 'minStock', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'name', 'category', 'unit', 'packLabel', 'packSize', 'packPrice',
+          'stock', 'minStock', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.category is string && data.category.size() <= 60
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30
+        && isOptString(data, 'packLabel', 80)
+        && data.packSize is number && data.packSize > 0
+        && data.packPrice is number && data.packPrice >= 0
+        && data.stock is number && data.stock >= 0
+        && data.minStock is number && data.minStock >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll(['id', 'date', 'pickup', 'customer', 'description', 'total', 'dp', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'date', 'pickup', 'customerId', 'customer', 'phone', 'description',
+          'total', 'dp', 'status', 'referenceImage', 'referenceImageName',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.date is string && data.date.size() <= 20
+        && data.pickup is string && data.pickup.size() <= 20
+        && isOptString(data, 'customerId', 128)
+        && data.customer is string && data.customer.size() >= 1 && data.customer.size() <= 120
+        && isOptString(data, 'phone', 40)
+        && data.description is string && data.description.size() <= 1000
+        && data.total is number && data.total >= 0
+        && data.dp is number && data.dp >= 0
+        && data.status in ['Menunggu', 'Proses', 'Siap Diambil', 'Selesai', 'Dibatalkan']
+        && isOptString(data, 'referenceImage', 200000)
+        && isOptString(data, 'referenceImageName', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSaleItemsList(list) {
+      return list is list && list.size() >= 1 && list.size() <= 50
+        && list[0] is map
+        && list[0].productId is string && list[0].productId.size() <= 128
+        && list[0].product is string && list[0].product.size() <= 160
+        && list[0].qty is number
+        && list[0].price is number;
+    }
+
+    function isValidSale(data) {
+      return data.keys().hasAll(['id', 'date', 'invoice', 'product', 'qty', 'total', 'payment', 'status', 'items', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'orderId', 'date', 'invoice', 'productId', 'product', 'qty', 'price',
+          'discount', 'discountType', 'discountValue', 'shippingFee', 'taxRate', 'taxAmount',
+          'subtotal', 'total', 'payment', 'status', 'note', 'items',
+          'customerId', 'customerName', 'customerPhone', 'bomDeducted',
+          'shiftId', 'cashierUid', 'cashierName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isOptString(data, 'orderId', 128)
+        && data.date is string && data.date.size() <= 20
+        && data.invoice is string && data.invoice.size() >= 1 && data.invoice.size() <= 60
+        && isOptString(data, 'productId', 128)
+        && data.product is string && data.product.size() >= 1 && data.product.size() <= 160
+        && data.qty is number && data.qty >= 0
+        && (!('price' in data) || data.price is number)
+        && (!('discount' in data) || data.discount is number)
+        && (!('discountType' in data) || data.discountType in ['nominal', 'percent'])
+        && (!('discountValue' in data) || data.discountValue is number)
+        && (!('shippingFee' in data) || data.shippingFee is number)
+        && (!('taxRate' in data) || data.taxRate is number)
+        && (!('taxAmount' in data) || data.taxAmount is number)
+        && (!('subtotal' in data) || data.subtotal is number)
+        && data.total is number && data.total >= 0
+        && data.payment is string && data.payment.size() <= 40
+        && data.status in ['Lunas', 'DP', 'Belum Bayar']
+        && isOptString(data, 'note', 400)
+        && isValidSaleItemsList(data.items)
+        && isOptString(data, 'customerId', 128)
+        && isOptString(data, 'customerName', 120)
+        && isOptString(data, 'customerPhone', 40)
+        && (!('bomDeducted' in data) || data.bomDeducted is bool)
+        && isOptString(data, 'shiftId', 128)
+        && isOptString(data, 'cashierUid', 128)
+        && isOptString(data, 'cashierName', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['id', 'date', 'category', 'type', 'description', 'qty', 'unitPrice', 'total', 'payment', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'date', 'category', 'type', 'description', 'qty', 'unitPrice', 'total',
+          'payment', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.date is string && data.date.size() <= 20
+        && data.category is string && data.category.size() <= 60
+        && data.type is string && data.type.size() <= 60
+        && data.description is string && data.description.size() <= 240
+        && data.qty is number && data.qty >= 0
+        && data.unitPrice is number && data.unitPrice >= 0
+        && data.total is number && data.total >= 0
+        && data.payment is string && data.payment.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['id', 'name', 'joinedDate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'phone', 'address', 'notes', 'joinedDate', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isOptString(data, 'phone', 40)
+        && isOptString(data, 'address', 300)
+        && isOptString(data, 'notes', 300)
+        && data.joinedDate is string && data.joinedDate.size() <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidShift(data) {
+      return data.keys().hasAll([
+          'id', 'date', 'openedAt', 'openedBy', 'openedByUid', 'openingCash',
+          'expectedCash', 'countedCash', 'variance', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'date', 'openedAt', 'openedBy', 'openedByUid', 'closedAt', 'closedBy',
+          'openingCash', 'systemCashSales', 'systemQrisSales', 'systemTransferSales',
+          'systemOtherSales', 'systemTotalSales', 'cashExpenses', 'txCount',
+          'expectedCash', 'countedCash', 'variance', 'status', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.date is string && data.date.size() <= 20
+        && data.openedAt is string && data.openedAt.size() <= 40
+        && data.openedBy is string && data.openedBy.size() <= 120
+        && data.openedByUid is string && data.openedByUid.size() <= 128
+        && isOptString(data, 'closedAt', 40)
+        && isOptString(data, 'closedBy', 120)
+        && data.openingCash is number && data.openingCash >= 0
+        && (!('systemCashSales' in data) || data.systemCashSales is number)
+        && (!('systemQrisSales' in data) || data.systemQrisSales is number)
+        && (!('systemTransferSales' in data) || data.systemTransferSales is number)
+        && (!('systemOtherSales' in data) || data.systemOtherSales is number)
+        && (!('systemTotalSales' in data) || data.systemTotalSales is number)
+        && (!('cashExpenses' in data) || data.cashExpenses is number)
+        && (!('txCount' in data) || data.txCount is number)
+        && data.expectedCash is number
+        && data.countedCash is number && data.countedCash >= 0
+        && data.variance is number
+        && data.status in ['open', 'closed']
+        && isOptString(data, 'notes', 400)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['id', 'rating', 'category', 'message', 'status', 'source', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'customerName', 'customerPhone', 'orderRef', 'rating', 'category',
+          'message', 'status', 'staffNote', 'source', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isOptString(data, 'customerName', 120)
+        && isOptString(data, 'customerPhone', 40)
+        && isOptString(data, 'orderRef', 120)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && data.category in ['Rasa & Kualitas', 'Desain Kue', 'Pelayanan', 'Harga', 'Pengiriman/Pickup', 'Saran Menu', 'Lainnya']
+        && data.message is string && data.message.size() >= 3 && data.message.size() <= 1000
+        && data.status in ['Baru', 'Ditinjau', 'Ditindaklanjuti']
+        && isOptString(data, 'staffNote', 500)
+        && data.source in ['public', 'manual']
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // --- Collection Rules ---
+
+    // User's own active workspace pointer
+    match /user_workspaces/{userId} {
+      allow get: if isAllowedAccount() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update: if isAllowedAccount()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserWorkspaceLink(incoming());
+      allow delete: if isAllowedAccount() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // Bakery Workspace root + business profile
+    match /workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId) && (isWorkspaceMember(workspaceId) || (isBootstrappedAdmin() && workspaceId == 'destiny-main'));
+      allow list: if false;
+      allow create: if isVerifiedGoogleUser()
+        && isValidId(workspaceId)
+        && !exists(workspacePath(workspaceId))
+        && isValidWorkspace(incoming())
+        && incoming().createdAt == request.time
+        && incoming().ownerUid == request.auth.uid
+        && getAfter(memberPath(workspaceId, request.auth.uid)).data.role == 'owner';
+      allow update: if isAllowedAccount()
+        && isValidId(workspaceId)
+        && isValidWorkspace(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && (isWorkspaceOwner(workspaceId) || (isBootstrappedAdmin() && workspaceId == 'destiny-main'))
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'ownerName', 'businessType', 'tagline', 'phone', 'email',
+          'address', 'city', 'province', 'postalCode', 'website', 'instagram',
+          'facebook', 'receiptFooter', 'logo', 'logoName', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      // Memberships & RBAC Roles (PII isolated)
+      match /members/{memberUid} {
+        allow get: if isAllowedAccount() && isValidId(workspaceId) && isValidId(memberUid)
+          && (request.auth.uid == memberUid || isWorkspaceOwner(workspaceId) || (isBootstrappedAdmin() && workspaceId == 'destiny-main'));
+        allow list: if isAllowedAccount() && (isWorkspaceOwner(workspaceId) || (isBootstrappedAdmin() && workspaceId == 'destiny-main'));
+        allow create: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(memberUid)
+          && isValidMember(incoming())
+          && incoming().createdAt == request.time
+          && incoming().uid == memberUid
+          && (
+            // Case 1: Verified Google Owner creates initial owner membership atomically with workspace
+            (
+              isVerifiedGoogleUser()
+              && request.auth.uid == memberUid
+              && incoming().role == 'owner'
+              && !exists(workspacePath(workspaceId))
+              && getAfter(workspacePath(workspaceId)).data.ownerUid == request.auth.uid
+            )
+            // Case 2: Existing workspace owner adds a staff member (Kasir / Dapur)
+            || (
+              (isWorkspaceOwner(workspaceId) || (isBootstrappedAdmin() && workspaceId == 'destiny-main'))
+              && incoming().role in ['kasir', 'dapur']
+            )
+            // Case 3: Bootstrapped admin claims owner on destiny-main
+            || (isBootstrappedAdmin() && workspaceId == 'destiny-main' && request.auth.uid == memberUid && incoming().role == 'owner')
+            // Case 4: Legacy verified Google user claims exact role verified against invite document
+            || (
+              isVerifiedGoogleUser()
+              && request.auth.uid == memberUid
+              && request.auth.token.email is string
+              && incoming().email.lower() == request.auth.token.email.lower()
+              && incoming().role in ['kasir', 'dapur']
+              && incoming().active == true
+              && exists(invitePath(workspaceId, inviteKeyForEmail(request.auth.token.email)))
+              && get(invitePath(workspaceId, inviteKeyForEmail(request.auth.token.email))).data.email.lower() == request.auth.token.email.lower()
+              && get(invitePath(workspaceId, inviteKeyForEmail(request.auth.token.email))).data.role == incoming().role
+            )
+          );
+        allow update: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(memberUid)
+          && isValidMember(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().uid == existing().uid
+          && (
+            // Tier 1: Owner can change role/active status (cannot demote self from owner or elevate staff password accounts to owner)
+            (
+              (isWorkspaceOwner(workspaceId) || (isBootstrappedAdmin() && workspaceId == 'destiny-main'))
+              && !(memberUid == request.auth.uid && incoming().role != 'owner')
+              && !(existing().email.lower().matches('.*@staff\\.destiny\\.app$') && incoming().role == 'owner')
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'active', 'displayName', 'updatedAt'])
+            )
+            // Tier 2: Member can update own displayName only
+            || (
+              request.auth.uid == memberUid
+              && isWorkspaceMember(workspaceId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+            )
+          );
+        allow delete: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(memberUid)
+          && memberUid != request.auth.uid
+          && (isWorkspaceOwner(workspaceId) || (isBootstrappedAdmin() && workspaceId == 'destiny-main'));
+      }
+
+      // Invitations (PII isolated; verified Google Owner & Google invitees only)
+      match /invites/{inviteId} {
+        allow get: if isVerifiedGoogleUser() && isValidId(workspaceId) && isValidId(inviteId)
+          && (
+            isWorkspaceOwner(workspaceId)
+            || (isBootstrappedAdmin() && workspaceId == 'destiny-main')
+            || (request.auth.token.email is string && inviteId == inviteKeyForEmail(request.auth.token.email))
+          );
+        allow list: if isVerifiedGoogleUser() && (isWorkspaceOwner(workspaceId) || (isBootstrappedAdmin() && workspaceId == 'destiny-main'));
+        allow create: if isVerifiedGoogleUser()
+          && isValidId(workspaceId)
+          && isValidId(inviteId)
+          && (isWorkspaceOwner(workspaceId) || (isBootstrappedAdmin() && workspaceId == 'destiny-main'))
+          && isValidInvite(incoming())
+          && inviteId == inviteKeyForEmail(incoming().email)
+          && incoming().createdAt == request.time
+          && incoming().invitedByUid == request.auth.uid;
+        allow update: if isVerifiedGoogleUser()
+          && isValidId(workspaceId)
+          && isValidId(inviteId)
+          && (isWorkspaceOwner(workspaceId) || (isBootstrappedAdmin() && workspaceId == 'destiny-main'))
+          && isValidInvite(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().invitedByUid == existing().invitedByUid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'updatedAt']);
+        allow delete: if isVerifiedGoogleUser()
+          && isValidId(workspaceId)
+          && isValidId(inviteId)
+          && (
+            isWorkspaceOwner(workspaceId)
+            || (isBootstrappedAdmin() && workspaceId == 'destiny-main')
+            || (request.auth.token.email is string && inviteId == inviteKeyForEmail(request.auth.token.email))
+          );
+      }
+
+      // Products catalog, BOM & photos
+      match /products/{productId} {
+        allow get: if isValidId(workspaceId) && isValidId(productId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(productId)
+          && isWorkspaceOwner(workspaceId)
+          && isValidProduct(incoming())
+          && incoming().id == productId
+          && incoming().createdAt == request.time;
+        allow update: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(productId)
+          && isValidProduct(incoming())
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && (
+            (isWorkspaceOwner(workspaceId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'category', 'variant', 'ingredient', 'packaging', 'labor',
+              'overhead', 'yield', 'price', 'stock', 'minStock', 'recipe',
+              'image', 'imageName', 'updatedAt'
+            ]))
+            || (isWorkspaceMember(workspaceId) && incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt']))
+          );
+        allow delete: if isAllowedAccount() && isValidId(workspaceId) && isValidId(productId) && isWorkspaceOwner(workspaceId);
+      }
+
+      // Raw Ingredients & Packaging
+      match /ingredients/{ingredientId} {
+        allow get: if isValidId(workspaceId) && isValidId(ingredientId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(ingredientId)
+          && (isWorkspaceOwner(workspaceId) || isWorkspaceDapur(workspaceId))
+          && isValidIngredient(incoming())
+          && incoming().id == ingredientId
+          && incoming().createdAt == request.time;
+        allow update: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(ingredientId)
+          && isValidIngredient(incoming())
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && (
+            (
+              (isWorkspaceOwner(workspaceId) || isWorkspaceDapur(workspaceId))
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'category', 'unit', 'packLabel', 'packSize', 'packPrice',
+                'stock', 'minStock', 'updatedAt'
+              ])
+            )
+            || (
+              isWorkspaceKasirOrOwner(workspaceId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt'])
+            )
+          );
+        allow delete: if isAllowedAccount() && isValidId(workspaceId) && isValidId(ingredientId) && isWorkspaceOwner(workspaceId);
+      }
+
+      // Custom Customer Orders (Kitchen sees schedule + design reference photo; Tiered status updates)
+      match /orders/{orderId} {
+        allow get: if isValidId(workspaceId) && isValidId(orderId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(orderId)
+          && isWorkspaceKasirOrOwner(workspaceId)
+          && isValidOrder(incoming())
+          && incoming().id == orderId
+          && incoming().createdAt == request.time;
+        allow update: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(orderId)
+          && isValidOrder(incoming())
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && (
+            (
+              isWorkspaceKasirOrOwner(workspaceId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'date', 'pickup', 'customerId', 'customer', 'phone', 'description',
+                'total', 'dp', 'status', 'referenceImage', 'referenceImageName', 'updatedAt'
+              ])
+            )
+            || (
+              isWorkspaceDapur(workspaceId)
+              && incoming().status in ['Menunggu', 'Proses', 'Siap Diambil']
+              && existing().status != 'Selesai'
+              && existing().status != 'Dibatalkan'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          );
+        allow delete: if isAllowedAccount() && isValidId(workspaceId) && isValidId(orderId) && isWorkspaceOwner(workspaceId);
+      }
+
+      // Sales (Strictly blocked from Dapur role!)
+      match /sales/{saleId} {
+        allow get: if isValidId(workspaceId) && isValidId(saleId) && isWorkspaceKasirOrOwner(workspaceId);
+        allow list: if isWorkspaceKasirOrOwner(workspaceId);
+        allow create: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(saleId)
+          && isWorkspaceKasirOrOwner(workspaceId)
+          && isValidSale(incoming())
+          && incoming().id == saleId
+          && incoming().createdAt == request.time;
+        allow update: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(saleId)
+          && isWorkspaceKasirOrOwner(workspaceId)
+          && isValidSale(incoming())
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'orderId', 'date', 'invoice', 'productId', 'product', 'qty', 'price',
+            'discount', 'discountType', 'discountValue', 'shippingFee', 'taxRate',
+            'taxAmount', 'subtotal', 'total', 'payment', 'status', 'note', 'items',
+            'customerId', 'customerName', 'customerPhone', 'bomDeducted',
+            'shiftId', 'cashierUid', 'cashierName', 'updatedAt'
+          ]);
+        allow delete: if isAllowedAccount() && isValidId(workspaceId) && isValidId(saleId) && isWorkspaceOwner(workspaceId);
+      }
+
+      // Expenses (Strictly Owner-only!)
+      match /expenses/{expenseId} {
+        allow get: if isValidId(workspaceId) && isValidId(expenseId) && isWorkspaceOwner(workspaceId);
+        allow list: if isWorkspaceOwner(workspaceId);
+        allow create: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(expenseId)
+          && isWorkspaceOwner(workspaceId)
+          && isValidExpense(incoming())
+          && incoming().id == expenseId
+          && incoming().createdAt == request.time;
+        allow update: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(expenseId)
+          && isWorkspaceOwner(workspaceId)
+          && isValidExpense(incoming())
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'category', 'type', 'description', 'qty', 'unitPrice',
+            'total', 'payment', 'updatedAt'
+          ]);
+        allow delete: if isAllowedAccount() && isValidId(workspaceId) && isValidId(expenseId) && isWorkspaceOwner(workspaceId);
+      }
+
+      // Customers PII (Blocked from Dapur!)
+      match /customers/{customerId} {
+        allow get: if isValidId(workspaceId) && isValidId(customerId) && isWorkspaceKasirOrOwner(workspaceId);
+        allow list: if isWorkspaceKasirOrOwner(workspaceId);
+        allow create: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(customerId)
+          && isWorkspaceKasirOrOwner(workspaceId)
+          && isValidCustomer(incoming())
+          && incoming().id == customerId
+          && incoming().createdAt == request.time;
+        allow update: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(customerId)
+          && isWorkspaceKasirOrOwner(workspaceId)
+          && isValidCustomer(incoming())
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'phone', 'address', 'notes', 'joinedDate', 'updatedAt'
+          ]);
+        allow delete: if isAllowedAccount() && isValidId(workspaceId) && isValidId(customerId) && isWorkspaceOwner(workspaceId);
+      }
+
+      // Daily Cash Register Shifts (Blocked from Dapur; terminal lock when closed for Kasir)
+      match /shifts/{shiftId} {
+        allow get: if isValidId(workspaceId) && isValidId(shiftId) && isWorkspaceKasirOrOwner(workspaceId);
+        allow list: if isWorkspaceKasirOrOwner(workspaceId);
+        allow create: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(shiftId)
+          && isWorkspaceKasirOrOwner(workspaceId)
+          && isValidShift(incoming())
+          && incoming().id == shiftId
+          && incoming().openedByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(shiftId)
+          && isValidShift(incoming())
+          && incoming().id == existing().id
+          && incoming().openedByUid == existing().openedByUid
+          && incoming().createdAt == existing().createdAt
+          && (
+            (
+              isWorkspaceOwner(workspaceId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'date', 'openedAt', 'openedBy', 'closedAt', 'closedBy',
+                'openingCash', 'systemCashSales', 'systemQrisSales', 'systemTransferSales',
+                'systemOtherSales', 'systemTotalSales', 'cashExpenses', 'txCount',
+                'expectedCash', 'countedCash', 'variance', 'status', 'notes', 'updatedAt'
+              ])
+            )
+            || (
+              isWorkspaceKasirOrOwner(workspaceId)
+              && existing().status == 'open'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'closedAt', 'closedBy', 'systemCashSales', 'systemQrisSales',
+                'systemTransferSales', 'systemOtherSales', 'systemTotalSales',
+                'cashExpenses', 'txCount', 'expectedCash', 'countedCash',
+                'variance', 'status', 'notes', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isAllowedAccount() && isValidId(workspaceId) && isValidId(shiftId) && isWorkspaceOwner(workspaceId);
+      }
+
+      // Customer Reviews, Critiques & Suggestions (public create-only; read/triage restricted to Kasir/Owner)
+      match /reviews/{reviewId} {
+        allow get: if isValidId(workspaceId) && isValidId(reviewId) && isWorkspaceKasirOrOwner(workspaceId);
+        allow list: if isWorkspaceKasirOrOwner(workspaceId);
+        allow create: if isValidId(workspaceId)
+          && isValidId(reviewId)
+          && exists(workspacePath(workspaceId))
+          && isValidReview(incoming())
+          && incoming().id == reviewId
+          && incoming().createdAt == request.time
+          && (
+            (
+              incoming().source == 'public'
+              && incoming().status == 'Baru'
+              && (!('staffNote' in incoming()) || incoming().staffNote == '')
+            )
+            || (
+              isAllowedAccount()
+              && isWorkspaceKasirOrOwner(workspaceId)
+              && incoming().source == 'manual'
+            )
+          );
+        allow update: if isAllowedAccount()
+          && isValidId(workspaceId)
+          && isValidId(reviewId)
+          && isWorkspaceKasirOrOwner(workspaceId)
+          && isValidReview(incoming())
+          && incoming().id == existing().id
+          && incoming().source == existing().source
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'staffNote', 'updatedAt']);
+        allow delete: if isAllowedAccount() && isValidId(workspaceId) && isValidId(reviewId) && isWorkspaceOwner(workspaceId);
+      }
+    }
+  }
+}

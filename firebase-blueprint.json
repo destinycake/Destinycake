@@ -1,0 +1,317 @@
+{
+  "entities": {
+    "UserWorkspaceLink": {
+      "title": "UserWorkspaceLink",
+      "description": "Bookmark of the user's active bakery workspace ID.",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["workspaceId", "updatedAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Bakery workspace root with business profile and branding logo.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "businessType": { "type": "string", "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 300 },
+        "city": { "type": "string", "maxLength": 80 },
+        "province": { "type": "string", "maxLength": 80 },
+        "postalCode": { "type": "string", "maxLength": 20 },
+        "website": { "type": "string", "maxLength": 160 },
+        "instagram": { "type": "string", "maxLength": 80 },
+        "facebook": { "type": "string", "maxLength": 120 },
+        "receiptFooter": { "type": "string", "maxLength": 200 },
+        "logo": { "type": "string", "maxLength": 200000 },
+        "logoName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "createdAt", "updatedAt"]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Authenticated team member with role-based access control.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "staffId": { "type": "string", "maxLength": 40, "pattern": "^[a-z0-9_\\-]*$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "kasir", "dapur"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "active", "createdAt", "updatedAt"]
+    },
+    "WorkspaceInvite": {
+      "title": "WorkspaceInvite",
+      "description": "Email-based staff invitation for Kasir or Dapur roles.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["kasir", "dapur"] },
+        "invitedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "invitedByUid", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Bakery finished product with pricing, BOM recipe, stock, and compressed photo.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "variant": { "type": "string", "maxLength": 120 },
+        "ingredient": { "type": "number" },
+        "packaging": { "type": "number" },
+        "labor": { "type": "number" },
+        "overhead": { "type": "number" },
+        "yield": { "type": "number" },
+        "price": { "type": "number" },
+        "stock": { "type": "number" },
+        "minStock": { "type": "number" },
+        "recipe": { "type": "array" },
+        "image": { "type": "string", "maxLength": 180000 },
+        "imageName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "price", "stock", "minStock", "yield", "createdAt", "updatedAt"]
+    },
+    "Ingredient": {
+      "title": "Ingredient",
+      "description": "Raw ingredient or packaging item for BOM recipes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "unit": { "type": "string", "maxLength": 30 },
+        "packLabel": { "type": "string", "maxLength": 80 },
+        "packSize": { "type": "number" },
+        "packPrice": { "type": "number" },
+        "stock": { "type": "number" },
+        "minStock": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "unit", "packSize", "packPrice", "stock", "minStock", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer custom cake order with optional design reference photo.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20 },
+        "pickup": { "type": "string", "maxLength": 20 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customer": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "total": { "type": "number" },
+        "dp": { "type": "number" },
+        "status": { "type": "string", "enum": ["Menunggu", "Proses", "Siap Diambil", "Selesai", "Dibatalkan"] },
+        "referenceImage": { "type": "string", "maxLength": 200000 },
+        "referenceImageName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "pickup", "customer", "description", "total", "dp", "status", "createdAt", "updatedAt"]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "Multi-item POS sales transaction.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 20 },
+        "invoice": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "product": { "type": "string", "maxLength": 160 },
+        "qty": { "type": "number" },
+        "price": { "type": "number" },
+        "discount": { "type": "number" },
+        "discountType": { "type": "string", "enum": ["nominal", "percent"] },
+        "discountValue": { "type": "number" },
+        "shippingFee": { "type": "number" },
+        "taxRate": { "type": "number" },
+        "taxAmount": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "total": { "type": "number" },
+        "payment": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Lunas", "DP", "Belum Bayar"] },
+        "note": { "type": "string", "maxLength": 400 },
+        "items": { "type": "array" },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "bomDeducted": { "type": "boolean" },
+        "shiftId": { "type": "string", "maxLength": 128 },
+        "cashierUid": { "type": "string", "maxLength": 128 },
+        "cashierName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "invoice", "product", "qty", "total", "payment", "status", "items", "createdAt", "updatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Business expense record accessible only to Owner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20 },
+        "category": { "type": "string", "maxLength": 60 },
+        "type": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 240 },
+        "qty": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "total": { "type": "number" },
+        "payment": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "category", "type", "description", "qty", "unitPrice", "total", "payment", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "CRM customer contact and preference record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "joinedDate": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "joinedDate", "createdAt", "updatedAt"]
+    },
+    "CashShift": {
+      "title": "CashShift",
+      "description": "Daily cashier shift open and cash drawer closing reconciliation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20 },
+        "openedAt": { "type": "string", "maxLength": 40 },
+        "openedBy": { "type": "string", "maxLength": 120 },
+        "openedByUid": { "type": "string", "maxLength": 128 },
+        "closedAt": { "type": "string", "maxLength": 40 },
+        "closedBy": { "type": "string", "maxLength": 120 },
+        "openingCash": { "type": "number" },
+        "systemCashSales": { "type": "number" },
+        "systemQrisSales": { "type": "number" },
+        "systemTransferSales": { "type": "number" },
+        "systemOtherSales": { "type": "number" },
+        "systemTotalSales": { "type": "number" },
+        "cashExpenses": { "type": "number" },
+        "txCount": { "type": "number" },
+        "expectedCash": { "type": "number" },
+        "countedCash": { "type": "number" },
+        "variance": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "openedAt", "openedBy", "openedByUid", "openingCash", "expectedCash", "countedCash", "variance", "status", "createdAt", "updatedAt"]
+    },
+    "CustomerReview": {
+      "title": "CustomerReview",
+      "description": "Customer review, critique, and suggestion submitted publicly or logged manually.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "orderRef": { "type": "string", "maxLength": 120 },
+        "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "category": { "type": "string", "enum": ["Rasa & Kualitas", "Desain Kue", "Pelayanan", "Harga", "Pengiriman/Pickup", "Saran Menu", "Lainnya"] },
+        "message": { "type": "string", "minLength": 3, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Baru", "Ditinjau", "Ditindaklanjuti"] },
+        "staffNote": { "type": "string", "maxLength": 500 },
+        "source": { "type": "string", "enum": ["public", "manual"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "rating", "category", "message", "status", "source", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/user_workspaces/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspaceLink" },
+      "description": "Active workspace pointer owned by a specific authenticated user."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Root document for a bakery store workspace and its business profile."
+    },
+    "/workspaces/{workspaceId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Authorized team members and their RBAC role (owner, kasir, dapur)."
+    },
+    "/workspaces/{workspaceId}/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/WorkspaceInvite" },
+      "description": "Owner-issued invitations keyed by URL-safe base64 email identifier."
+    },
+    "/workspaces/{workspaceId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Bakery products catalog, BOM recipes, prices, and thumbnails."
+    },
+    "/workspaces/{workspaceId}/ingredients/{ingredientId}": {
+      "schema": { "$ref": "#/entities/Ingredient" },
+      "description": "Master raw ingredients and packaging stock."
+    },
+    "/workspaces/{workspaceId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Custom orders with production status and design reference image."
+    },
+    "/workspaces/{workspaceId}/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/Sale" },
+      "description": "POS sales invoices (restricted to owner and kasir)."
+    },
+    "/workspaces/{workspaceId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Business operating expenses (restricted to owner)."
+    },
+    "/workspaces/{workspaceId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customer directory with phone and address (restricted to owner and kasir)."
+    },
+    "/workspaces/{workspaceId}/shifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/CashShift" },
+      "description": "Daily cash register open/close reconciliation records (restricted to owner and kasir)."
+    },
+    "/workspaces/{workspaceId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/CustomerReview" },
+      "description": "Customer reviews, critiques, and suggestions (public create-only; read/manage restricted to owner and kasir)."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Destiny Cake & Bakery Management System V4",
+  "description": "Sistem manajemen penjualan, pesanan, pengeluaran, HPP produk, stok, laporan keuangan, profil usaha lengkap, manajemen logo, dan cetak struk/nota untuk Destiny Cake & Bakery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
